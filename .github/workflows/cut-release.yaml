@@ -97,12 +97,12 @@ jobs:
       # required to read from the repo
       contents: read
 
-  release:
-    name: Create the GitHub release
+  tag:
+    name: Create the version tag
     needs: [version, image]
     runs-on: ubuntu-latest
     permissions:
-      # required to create the tag and the release
+      # required to create the tag
       contents: write
     steps:
       - name: Checkout
@@ -117,7 +117,9 @@ jobs:
         run: .github/scripts/check-release-is-newest.sh
 
       # A draft release creates no tag until it is published, and the chart release and the next
-      # Release both read the newest version tag, so the tag is created first.
+      # Release both read the newest version tag, so the tag is created first, in its own job: a
+      # failed draft can then be re-run without the stale check refusing the existing tag, and
+      # the chart does not wait on it.
       - name: Create the version tag
         env:
           GH_TOKEN: ${{ github.token }}
@@ -127,6 +129,14 @@ jobs:
             -f ref="refs/tags/$VERSION" \
             -f sha="$GITHUB_SHA"
 
+  release:
+    name: Create the draft GitHub release
+    needs: [version, tag]
+    runs-on: ubuntu-latest
+    permissions:
+      # required to create the release
+      contents: write
+    steps:
       - name: Create the draft release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -141,7 +151,7 @@ jobs:
           echo "Write the notes in the [draft release]($url) and publish it." >> "$GITHUB_STEP_SUMMARY"
 
   chart:
-    needs: release
+    needs: tag
     uses: ./.github/workflows/helm-chart-release.yaml
     secrets:
       PREFECT_CI_BOT_PUBLIC_CLIENT_ID: ${{ secrets.PREFECT_CI_BOT_PUBLIC_CLIENT_ID }}

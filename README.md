@@ -300,30 +300,29 @@ release with generated notes, and triggers the Helm chart release. The run summa
 draft. Write the notes for users in the draft and publish it. Label a pull request `breaking`
 when it needs a major release, so the generated notes group it with the other breaking changes.
 
-The image, `latest` and the Helm chart are public when the workflow finishes, before the notes
-are published. The release notes, the "Latest" badge and the release announcement wait until
-you publish the draft.
+The image and `latest` are public when the workflow finishes, and the Helm chart when the
+chart release it triggers finishes, all before the notes are published. The notes, the "Latest"
+badge and GitHub's release notifications wait until you publish the draft.
 
 If a job fails, use "Re-run failed jobs" on that run; "Re-run all jobs" and a new dispatch both
-refuse a commit that is already released. If the run created the tag but not the draft release,
-a re-run fails because the version exists. Create the draft by hand with
-`gh release create <version> -R PrefectHQ/prometheus-prefect-exporter --verify-tag --draft --generate-notes`.
+refuse a commit that is already released. The tag has its own job, so a failed draft re-runs on
+its own and does not hold back the chart.
 The Release workflow is the only way to publish an image or a Helm chart: pushing a tag or
 creating a release by hand in the GitHub UI publishes neither.
 
 This process differs from the [prefect-cloud CLI's release](https://github.com/PrefectHQ/prefect-cloud/blob/main/.github/workflows/publish.yaml) in four ways:
 
-- It starts from a dispatch on main, not from publishing a release, because a workflow started
-  by a published release runs on its tag, any writer can create a tag on any commit, and the
-  Docker Hub token is a stored secret (PyPI's trusted publishing has none), so the token is held
+- It starts from a dispatch on main, not from publishing a release. A workflow started by a
+  published release runs on its tag, and any writer can create a tag on any commit. PyPI's
+  trusted publishing needs no stored secret, but Docker Hub needs a token, so the token is held
   in the `prd` environment, which only runs from main can use.
-- The workflow computes and checks the version, and refuses one at or behind the latest release,
-  because image tags and `latest` can be overwritten.
-- The tests and the integration tests run before anything is published.
+- The workflow computes and checks the version, and refuses one at or below the highest version
+  tag, because image tags and `latest` can be overwritten.
+- The full test suite runs before anything is published.
 - It also releases the Helm chart.
 
-Keep the Docker Hub secrets in the `prd` environment only. Do not add secrets to any other
-environment: an empty `release` environment may still exist, and it has no branch rule.
+Keep the Docker Hub secrets in the `prd` environment only; no other environment has a branch
+rule.
 
 ### Documentation
 
