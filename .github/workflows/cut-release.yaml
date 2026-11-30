@@ -116,16 +116,29 @@ jobs:
           VERSION: ${{ needs.version.outputs.version }}
         run: .github/scripts/check-release-is-newest.sh
 
-      - name: Create the release
+      # A draft release creates no tag until it is published, and the chart release and the next
+      # Release both read the newest version tag, so the tag is created first.
+      - name: Create the version tag
         env:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ needs.version.outputs.version }}
         run: |
-          gh release create "$VERSION" \
+          gh api "repos/$GITHUB_REPOSITORY/git/refs" \
+            -f ref="refs/tags/$VERSION" \
+            -f sha="$GITHUB_SHA"
+
+      - name: Create the draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.version.outputs.version }}
+        run: |
+          url=$(gh release create "$VERSION" \
             --repo "$GITHUB_REPOSITORY" \
-            --target "$GITHUB_SHA" \
+            --verify-tag \
+            --draft \
             --title "$VERSION" \
-            --generate-notes
+            --generate-notes)
+          echo "Write the notes in the [draft release]($url) and publish it." >> "$GITHUB_STEP_SUMMARY"
 
   chart:
     needs: release
