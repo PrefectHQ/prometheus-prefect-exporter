@@ -293,7 +293,8 @@ PREFECT_INTEGRATION_API_URL=http://localhost:4200/api pytest -m integration
 
 Run the Release workflow from the Actions tab, or with
 `gh workflow run cut-release.yaml -R PrefectHQ/prometheus-prefect-exporter -f bump=minor`
-(`major`, `minor` or `patch`). It computes the next version from the highest version tag and
+(`patch`, `minor` or `major`; the form starts on `choose one`, which the run refuses, so a bump
+is always picked on purpose). It computes the next version from the highest version tag and
 runs the tests. The tests are the full suite, including the integration job against two API
 replicas on Redis. Then it pushes the image, creates the version tag, creates a draft GitHub
 release with generated notes, and triggers the Helm chart release. The run summary links the

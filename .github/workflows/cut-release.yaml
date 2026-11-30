@@ -9,10 +9,14 @@ run-name: Release (${{ inputs.bump }} bump)
         description: Which part of the version to increase
         type: choice
         required: true
+        # GitHub preselects the default, or the first option when there is none, so a placeholder
+        # comes first and the version job refuses it: nobody ships a major release by not looking.
+        default: choose one
         options:
-          - major
-          - minor
+          - choose one
           - patch
+          - minor
+          - major
 
 permissions: {}
 
@@ -67,6 +71,10 @@ jobs:
           fi
           IFS=. read -r major minor patch <<< "$latest"
           case "$BUMP" in
+            "choose one")
+              echo "::error::Pick a bump: patch, minor or major"
+              exit 1
+              ;;
             major) version="$((major + 1)).0.0" ;;
             minor) version="$major.$((minor + 1)).0" ;;
             patch) version="$major.$minor.$((patch + 1))" ;;
