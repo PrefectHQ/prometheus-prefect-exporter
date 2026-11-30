@@ -9,10 +9,14 @@ run-name: Release (${{ inputs.bump }} bump)
         description: Which part of the version to increase
         type: choice
         required: true
+        # The form starts on the default, so the version job refuses a run where nobody picked a
+        # bump.
+        default: choose-one
         options:
-          - major
-          - minor
+          - choose-one
           - patch
+          - minor
+          - major
 
 permissions: {}
 
@@ -30,6 +34,15 @@ jobs:
     outputs:
       version: ${{ steps.next.outputs.version }}
     steps:
+      - name: Require a bump
+        env:
+          BUMP: ${{ inputs.bump }}
+        run: |
+          if [ "$BUMP" = "choose-one" ]; then
+            echo "::error::Pick a bump: patch, minor or major"
+            exit 1
+          fi
+
       - name: Require the main branch
         env:
           REF: ${{ github.ref }}
@@ -97,12 +110,12 @@ jobs:
       # required to read from the repo
       contents: read
 
-  release:
-    name: Create the GitHub release
+  tag:
+    name: Create the version tag
     needs: [version, image]
     runs-on: ubuntu-latest
     permissions:
-      # required to create the tag and the release
+      # required to create the tag
       contents: write
     steps:
       - name: Checkout
@@ -116,19 +129,42 @@ jobs:
           VERSION: ${{ needs.version.outputs.version }}
         run: .github/scripts/check-release-is-newest.sh
 
-      - name: Create the release
+      # A draft release creates no tag until it is published, and the chart release and the next
+      # Release both read the newest version tag, so the tag is created first, in its own job: a
+      # failed draft can then be re-run without the stale check refusing the existing tag, and
+      # the chart does not wait on the draft.
+      - name: Create the version tag
         env:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ needs.version.outputs.version }}
         run: |
-          gh release create "$VERSION" \
+          gh api "repos/$GITHUB_REPOSITORY/git/refs" \
+            -f ref="refs/tags/$VERSION" \
+            -f sha="$GITHUB_SHA"
+
+  release:
+    name: Create the draft GitHub release
+    needs: [version, tag]
+    runs-on: ubuntu-latest
+    permissions:
+      # required to create the release
+      contents: write
+    steps:
+      - name: Create the draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.version.outputs.version }}
+        run: |
+          url=$(gh release create "$VERSION" \
             --repo "$GITHUB_REPOSITORY" \
-            --target "$GITHUB_SHA" \
+            --verify-tag \
+            --draft \
             --title "$VERSION" \
-            --generate-notes
+            --generate-notes)
+          echo "Write the notes in the [draft release]($url) and publish it." >> "$GITHUB_STEP_SUMMARY"
 
   chart:
-    needs: release
+    needs: tag
     uses: ./.github/workflows/helm-chart-release.yaml
     secrets:
       PREFECT_CI_BOT_PUBLIC_CLIENT_ID: ${{ secrets.PREFECT_CI_BOT_PUBLIC_CLIENT_ID }}

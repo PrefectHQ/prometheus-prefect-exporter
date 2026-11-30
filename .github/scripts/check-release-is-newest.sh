@@ -15,7 +15,7 @@ if [ -z "$highest" ]; then
 fi
 above=$(printf '%s\n%s\n' "$highest" "$VERSION" | sort -V | tail -n 1)
 if [ "$highest" = "$VERSION" ] || [ "$above" != "$VERSION" ]; then
-  echo "::error::$VERSION is not above the latest release $highest; dispatch a new Release instead of re-running this one"
+  echo "::error::$VERSION is not above the highest version tag $highest; dispatch a new Release instead of re-running this one"
   exit 1
 fi
 exit_code=0
@@ -25,6 +25,6 @@ if [ "$exit_code" -ne 0 ]; then
   exit 1
 fi
 if [ "$comparison" != "ahead" ]; then
-  echo "::error::$GITHUB_SHA is not ahead of the latest release $highest (compare status: $comparison); dispatch a new Release instead of re-running this one"
+  echo "::error::$GITHUB_SHA is not ahead of the highest version tag $highest (compare status: $comparison); dispatch a new Release instead of re-running this one"
   exit 1
 fi

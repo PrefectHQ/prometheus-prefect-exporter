@@ -292,15 +292,46 @@ PREFECT_INTEGRATION_API_URL=http://localhost:4200/api pytest -m integration
 ### Releasing
 
 Run the Release workflow from the Actions tab, or with
-`gh workflow run cut-release.yaml -R PrefectHQ/prometheus-prefect-exporter -f bump=minor`.
-It computes the next version from the highest version tag, runs the tests, pushes the image,
-creates the GitHub release with generated notes, and then triggers the Helm chart release.
-The tests are the full suite, including the integration job against two API
-replicas on Redis. Label a pull request `breaking` when it needs a major release, so the release
-notes group it with the other breaking changes. If a job fails, use "Re-run failed jobs" on that
-run; "Re-run all jobs" and a new dispatch both refuse a commit that is already released.
+`gh workflow run cut-release.yaml -R PrefectHQ/prometheus-prefect-exporter -f bump=minor`
+(`patch`, `minor` or `major`). The form starts on `choose-one`, which fails the run before
+anything is published, so a bump is always picked on purpose; like any failed Release, it sends
+the failure notification. The workflow computes the next version from the highest
+version tag and runs the tests. The tests are the full suite, including the integration job
+against two API replicas on Redis. Then it pushes the image, creates the version tag, creates a
+draft GitHub release with generated notes, and triggers the Helm chart release. The run summary
+links the draft. Write the notes for users in the draft and publish it. Label a pull request
+`breaking` when it needs a major release, so the generated notes group it with the other
+breaking changes.
+
+The image and `latest` are public when the image job finishes, and the Helm chart when the
+chart release it triggers finishes, all before the notes are published. The notes, the "Latest"
+badge and GitHub's release notifications wait until you publish the draft. The chart's release
+links to this release, which only people with write access can see until it is published, so
+publish the draft soon after the run.
+
+If a job fails, use "Re-run failed jobs" on that run; "Re-run all jobs" and a new dispatch both
+refuse a commit that is already released. The tag has its own job, so when the draft fails,
+"Re-run failed jobs" re-runs only the draft, and the chart release still runs. If the tag job
+reports a failure but the tag exists, create the draft by hand with
+`gh release create <version> -R PrefectHQ/prometheus-prefect-exporter --verify-tag --draft --generate-notes`
+and run the chart release with
+`gh workflow run prometheus-exporter-helm-release.yaml -R PrefectHQ/prefect-helm --ref main`.
 The Release workflow is the only way to publish an image or a Helm chart: pushing a tag or
 creating a release by hand in the GitHub UI publishes neither.
+
+This process differs from the [prefect-cloud CLI's release](https://github.com/PrefectHQ/prefect-cloud/blob/main/.github/workflows/publish.yaml) in four ways:
+
+- It starts from a dispatch on main, not from publishing a release. A workflow started by a
+  published release runs on its tag, and any writer can create a tag on any commit. PyPI's
+  trusted publishing needs no stored secret, but Docker Hub needs a token, so the token is held
+  in the `prd` environment, which only runs from main can use.
+- The workflow computes and checks the version, and refuses one at or below the highest version
+  tag, because image tags and `latest` can be overwritten.
+- The full test suite runs before anything is published.
+- It also releases the Helm chart.
+
+Keep the Docker Hub secrets in the `prd` environment only; no other environment has a branch
+rule.
 
 ### Documentation
 
