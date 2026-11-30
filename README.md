@@ -293,9 +293,10 @@ PREFECT_INTEGRATION_API_URL=http://localhost:4200/api pytest -m integration
 
 Run the Release workflow from the Actions tab, or with
 `gh workflow run cut-release.yaml -R PrefectHQ/prometheus-prefect-exporter -f bump=minor`
-(`patch`, `minor` or `major`; the form starts on `choose-one`, which the run refuses as a failed
-run, so a bump is always picked on purpose). It computes the next version from the highest version tag and
-runs the tests. The tests are the full suite, including the integration job against two API
+(`patch`, `minor` or `major`). The form starts on `choose-one`, which fails the run before
+anything is published, so a bump is always picked on purpose; like any failed Release, it posts
+a failure to the team's Slack channel. The workflow computes the next version from the highest
+version tag and runs the tests. The tests are the full suite, including the integration job against two API
 replicas on Redis. Then it pushes the image, creates the version tag, creates a draft GitHub
 release with generated notes, and triggers the Helm chart release. The run summary links the
 draft. Write the notes for users in the draft and publish it. Label a pull request `breaking`
@@ -304,8 +305,8 @@ when it needs a major release, so the generated notes group it with the other br
 The image and `latest` are public when the image job finishes, and the Helm chart when the
 chart release it triggers finishes, all before the notes are published. The notes, the "Latest"
 badge and GitHub's release notifications wait until you publish the draft. The chart's release
-links to this release, which only people with write access can see until it is published, so publish the
-draft soon after the run.
+links to this release, which only people with write access can see until it is published, so
+publish the draft soon after the run.
 
 If a job fails, use "Re-run failed jobs" on that run; "Re-run all jobs" and a new dispatch both
 refuse a commit that is already released. The tag has its own job, so when the draft fails,
