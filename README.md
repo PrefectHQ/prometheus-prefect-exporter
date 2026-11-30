@@ -300,13 +300,18 @@ release with generated notes, and triggers the Helm chart release. The run summa
 draft. Write the notes for users in the draft and publish it. Label a pull request `breaking`
 when it needs a major release, so the generated notes group it with the other breaking changes.
 
-The image and `latest` are public when the workflow finishes, and the Helm chart when the
+The image and `latest` are public when the image job finishes, and the Helm chart when the
 chart release it triggers finishes, all before the notes are published. The notes, the "Latest"
-badge and GitHub's release notifications wait until you publish the draft.
+badge and GitHub's release notifications wait until you publish the draft. The chart's release
+links to this release, which only collaborators can see until it is published, so publish the
+draft soon after the run.
 
 If a job fails, use "Re-run failed jobs" on that run; "Re-run all jobs" and a new dispatch both
-refuse a commit that is already released. The tag has its own job, so a failed draft re-runs on
-its own and does not hold back the chart.
+refuse a commit that is already released. The tag has its own job, so when the draft fails,
+"Re-run failed jobs" re-runs only the draft, and the chart release still runs. If the tag job
+reports a failure but the tag exists, create the draft by hand with
+`gh release create <version> -R PrefectHQ/prometheus-prefect-exporter --verify-tag --draft --generate-notes`
+and run the chart release from the next Release.
 The Release workflow is the only way to publish an image or a Helm chart: pushing a tag or
 creating a release by hand in the GitHub UI publishes neither.
 

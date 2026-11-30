@@ -119,7 +119,7 @@ jobs:
       # A draft release creates no tag until it is published, and the chart release and the next
       # Release both read the newest version tag, so the tag is created first, in its own job: a
       # failed draft can then be re-run without the stale check refusing the existing tag, and
-      # the chart does not wait on it.
+      # the chart does not wait on the draft.
       - name: Create the version tag
         env:
           GH_TOKEN: ${{ github.token }}
