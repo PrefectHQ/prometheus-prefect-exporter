@@ -293,8 +293,8 @@ PREFECT_INTEGRATION_API_URL=http://localhost:4200/api pytest -m integration
 
 Run the Release workflow from the Actions tab, or with
 `gh workflow run cut-release.yaml -R PrefectHQ/prometheus-prefect-exporter -f bump=minor`
-(`patch`, `minor` or `major`; the form starts on `choose one`, which the run refuses, so a bump
-is always picked on purpose). It computes the next version from the highest version tag and
+(`patch`, `minor` or `major`; the form starts on `choose-one`, which the run refuses as a failed
+run, so a bump is always picked on purpose). It computes the next version from the highest version tag and
 runs the tests. The tests are the full suite, including the integration job against two API
 replicas on Redis. Then it pushes the image, creates the version tag, creates a draft GitHub
 release with generated notes, and triggers the Helm chart release. The run summary links the
@@ -304,7 +304,7 @@ when it needs a major release, so the generated notes group it with the other br
 The image and `latest` are public when the image job finishes, and the Helm chart when the
 chart release it triggers finishes, all before the notes are published. The notes, the "Latest"
 badge and GitHub's release notifications wait until you publish the draft. The chart's release
-links to this release, which only collaborators can see until it is published, so publish the
+links to this release, which only people with write access can see until it is published, so publish the
 draft soon after the run.
 
 If a job fails, use "Re-run failed jobs" on that run; "Re-run all jobs" and a new dispatch both
@@ -312,7 +312,8 @@ refuse a commit that is already released. The tag has its own job, so when the d
 "Re-run failed jobs" re-runs only the draft, and the chart release still runs. If the tag job
 reports a failure but the tag exists, create the draft by hand with
 `gh release create <version> -R PrefectHQ/prometheus-prefect-exporter --verify-tag --draft --generate-notes`
-and run the chart release from the next Release.
+and run the chart release with
+`gh workflow run prometheus-exporter-helm-release.yaml -R PrefectHQ/prefect-helm --ref main`.
 The Release workflow is the only way to publish an image or a Helm chart: pushing a tag or
 creating a release by hand in the GitHub UI publishes neither.
 
