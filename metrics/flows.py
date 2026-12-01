@@ -8,6 +8,7 @@ class PrefectFlows(PrefectApiMetric):
 
     uri = "flows"
     default_sort = "NAME_ASC"
+    cursor_key = "flows"
 
     def get_flows_info(self) -> Listing:
         """

@@ -3,8 +3,13 @@ import logging
 from unittest.mock import MagicMock
 
 import responses
+from prometheus_client import CollectorRegistry
 
 from metrics.api_metric import PrefectApiMetric
+from metrics.deployments import PrefectDeployments
+from metrics.flows import PrefectFlows
+from metrics.health import ExporterHealth
+from metrics.work_pools import PrefectWorkPools
 
 
 def _make(uri="deployments", **overrides):
@@ -204,3 +209,198 @@ def test_get_count_returns_none_after_retry_after():
 
     assert _make(uri="flows").get_count() is None
     assert len(responses.calls) == 1
+
+
+def _listing_kwargs(registry, **overrides):
+    kwargs = dict(
+        url="http://prefect.test/api",
+        headers={},
+        max_retries=3,
+        timeout=10,
+        logger=logging.getLogger("test"),
+        enable_pagination=True,
+        pagination_limit=2,
+        health=ExporterHealth(registry),
+    )
+    kwargs.update(overrides)
+    return kwargs
+
+
+def _bodies():
+    return [json.loads(call.request.body) for call in responses.calls]
+
+
+def _truncated(registry, endpoint):
+    return registry.get_sample_value(
+        "prefect_exporter_poll_truncated_total", {"endpoint": endpoint}
+    )
+
+
+@responses.activate
+def test_deployments_page_by_id_cursor_from_the_previous_last_id():
+    registry = CollectorRegistry()
+    url = "http://prefect.test/api/deployments/filter"
+    responses.add(responses.POST, url, json=[{"id": "f"}, {"id": "e"}])
+    responses.add(responses.POST, url, json=[{"id": "d"}, {"id": "c"}])
+    responses.add(responses.POST, url, json=[{"id": "b"}])
+
+    listing = PrefectDeployments(**_listing_kwargs(registry)).get_deployments_info()
+
+    assert listing == [{"id": i} for i in "fedcb"]
+    assert listing.complete is True
+    assert _bodies() == [
+        {"sort": "ID_DESC", "limit": 2, "offset": 0},
+        {
+            "sort": "ID_DESC",
+            "limit": 2,
+            "offset": 0,
+            "deployments": {"id": {"lt_": "e"}},
+        },
+        {
+            "sort": "ID_DESC",
+            "limit": 2,
+            "offset": 0,
+            "deployments": {"id": {"lt_": "c"}},
+        },
+    ]
+
+
+@responses.activate
+def test_cursor_merges_into_the_callers_filter_for_the_same_key():
+    registry = CollectorRegistry()
+    url = "http://prefect.test/api/deployments/filter"
+    responses.add(responses.POST, url, json=[{"id": "f"}, {"id": "e"}])
+    responses.add(responses.POST, url, json=[])
+    caller_filter = {"deployments": {"id": {"any_": ["e", "f"]}, "paused": True}}
+
+    PrefectDeployments(**_listing_kwargs(registry))._get_with_pagination(caller_filter)
+
+    assert _bodies()[1]["deployments"] == {
+        "id": {"any_": ["e", "f"], "lt_": "e"},
+        "paused": True,
+    }
+    assert caller_filter == {
+        "deployments": {"id": {"any_": ["e", "f"]}, "paused": True}
+    }
+
+
+@responses.activate
+def test_422_on_the_first_cursor_page_falls_back_to_offset_once_per_process():
+    registry = CollectorRegistry()
+    url = "http://prefect.test/api/flows/filter"
+    responses.add(responses.POST, url, status=422, json={"detail": "bad sort"})
+    responses.add(responses.POST, url, json=[{"id": "a"}, {"id": "b"}])
+    responses.add(responses.POST, url, json=[{"id": "c"}])
+    responses.add(responses.POST, url, json=[])
+    responses.add(responses.POST, url, json=[{"id": "a"}])
+    responses.add(responses.POST, url, json=[])
+    flows = PrefectFlows(**_listing_kwargs(registry))
+
+    first = flows.get_flows_info()
+    second = flows.get_flows_info()
+
+    assert first == [{"id": "a"}, {"id": "b"}, {"id": "c"}]
+    assert first.complete is True
+    assert second == [{"id": "a"}]
+    assert second.complete is True
+    assert _bodies() == [
+        {"sort": "ID_DESC", "limit": 2, "offset": 0},
+        {"sort": "NAME_ASC", "limit": 2, "offset": 0},
+        {"sort": "NAME_ASC", "limit": 2, "offset": 2},
+        {"sort": "NAME_ASC", "limit": 2, "offset": 4},
+        {"sort": "NAME_ASC", "limit": 2, "offset": 0},
+        {"sort": "NAME_ASC", "limit": 2, "offset": 2},
+    ]
+    assert (
+        registry.get_sample_value(
+            "prefect_exporter_api_errors_total",
+            {"endpoint": "/flows/filter", "status": "422"},
+        )
+        is None
+    )
+
+
+@responses.activate
+def test_422_after_the_first_cursor_page_marks_the_listing_incomplete(monkeypatch):
+    monkeypatch.setattr("metrics.api_metric.time.sleep", MagicMock())
+    registry = CollectorRegistry()
+    url = "http://prefect.test/api/deployments/filter"
+    responses.add(responses.POST, url, json=[{"id": "f"}, {"id": "e"}])
+    for _ in range(3):
+        responses.add(responses.POST, url, status=422, json={"detail": "bad"})
+    deployments = PrefectDeployments(**_listing_kwargs(registry))
+
+    listing = deployments.get_deployments_info()
+
+    assert listing == [{"id": "f"}, {"id": "e"}]
+    assert listing.complete is False
+    assert deployments.cursor_unsupported is False
+    assert _truncated(registry, "/deployments/filter") == 1
+
+
+@responses.activate
+def test_failure_mid_cursor_marks_the_listing_incomplete(monkeypatch):
+    monkeypatch.setattr("metrics.api_metric.time.sleep", MagicMock())
+    registry = CollectorRegistry()
+    url = "http://prefect.test/api/deployments/filter"
+    responses.add(responses.POST, url, json=[{"id": "f"}, {"id": "e"}])
+    for _ in range(3):
+        responses.add(responses.POST, url, status=500)
+
+    listing = PrefectDeployments(**_listing_kwargs(registry)).get_deployments_info()
+
+    assert listing == [{"id": "f"}, {"id": "e"}]
+    assert listing.complete is False
+    assert len(responses.calls) == 4
+    assert _truncated(registry, "/deployments/filter") == 1
+
+
+@responses.activate
+def test_cursor_stops_when_the_server_ignores_it(caplog):
+    registry = CollectorRegistry()
+    url = "http://prefect.test/api/flows/filter"
+    for _ in range(2):
+        responses.add(responses.POST, url, json=[{"id": "f"}, {"id": "e"}])
+    responses.add(responses.POST, url, json=[{"id": "a"}])
+
+    with caplog.at_level(logging.WARNING):
+        listing = PrefectFlows(**_listing_kwargs(registry)).get_flows_info()
+
+    assert listing == [{"id": "f"}, {"id": "e"}]
+    assert listing.complete is False
+    assert len(responses.calls) == 2
+    assert _truncated(registry, "/flows/filter") == 1
+    assert [r.getMessage() for r in caplog.records if r.levelno == logging.WARNING] == [
+        "/flows/filter ignored the id cursor; stopping with a partial listing"
+    ]
+
+
+@responses.activate
+def test_deployments_without_pagination_read_one_offset_page():
+    registry = CollectorRegistry()
+    url = "http://prefect.test/api/deployments/filter"
+    responses.add(responses.POST, url, json=[{"id": "a"}])
+
+    PrefectDeployments(
+        **_listing_kwargs(registry, enable_pagination=False)
+    ).get_deployments_info()
+
+    assert _bodies() == [{"limit": 2, "offset": 0, "sort": "NAME_ASC"}]
+
+
+@responses.activate
+def test_work_pools_page_by_offset():
+    registry = CollectorRegistry()
+    url = "http://prefect.test/api/work_pools/filter"
+    responses.add(responses.POST, url, json=[{"id": "a"}, {"id": "b"}])
+    responses.add(responses.POST, url, json=[{"id": "c"}])
+    responses.add(responses.POST, url, json=[])
+
+    listing = PrefectWorkPools(**_listing_kwargs(registry)).get_work_pools_info()
+
+    assert listing == [{"id": "a"}, {"id": "b"}, {"id": "c"}]
+    assert _bodies() == [
+        {"limit": 2, "offset": 0},
+        {"limit": 2, "offset": 2},
+        {"limit": 2, "offset": 4},
+    ]

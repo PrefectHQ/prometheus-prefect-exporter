@@ -206,9 +206,9 @@ def test_flow_runs_list_through_filter_minimal_when_the_server_has_it(registry):
         (
             lambda kw: PrefectDeployments(**kw).get_deployments_info(),
             "deployments",
-            "NAME_ASC",
+            "ID_DESC",
         ),
-        (lambda kw: PrefectFlows(**kw).get_flows_info(), "flows", "NAME_ASC"),
+        (lambda kw: PrefectFlows(**kw).get_flows_info(), "flows", "ID_DESC"),
         (
             lambda kw: PrefectFlowRuns(**kw).get_current_flow_runs(NOW),
             "flow_runs",
