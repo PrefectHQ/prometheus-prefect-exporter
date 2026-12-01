@@ -321,6 +321,50 @@ def test_422_on_the_first_cursor_page_falls_back_to_offset_once_per_process():
 
 
 @responses.activate
+def test_cursor_fallback_log_carries_the_start_of_the_422_body(caplog):
+    registry = CollectorRegistry()
+    url = "http://prefect.test/api/flows/filter"
+    detail = "limit must be at most 200 " + "x" * 300
+    responses.add(responses.POST, url, status=422, json={"detail": detail})
+    responses.add(responses.POST, url, json=[])
+
+    with caplog.at_level(logging.INFO):
+        PrefectFlows(**_listing_kwargs(registry)).get_flows_info()
+
+    body = json.dumps({"detail": detail})
+    assert [r.getMessage() for r in caplog.records if r.levelno == logging.INFO] == [
+        f"/flows/filter refused cursor paging; paging by offset: {body[:200]}"
+    ]
+
+
+@responses.activate
+def test_retry_after_on_the_first_cursor_page_keeps_the_cursor_for_the_next_poll():
+    registry = CollectorRegistry()
+    url = "http://prefect.test/api/deployments/filter"
+    responses.add(
+        responses.POST,
+        url,
+        status=503,
+        headers={"Retry-After": "1200"},
+        json={"detail": "Prefect will retry this request shortly"},
+    )
+    responses.add(responses.POST, url, json=[])
+    deployments = PrefectDeployments(**_listing_kwargs(registry))
+
+    listing = deployments.get_deployments_info()
+
+    assert len(responses.calls) == 1
+    assert listing == []
+    assert listing.complete is False
+    assert _truncated(registry, "/deployments/filter") == 1
+    assert deployments.cursor_unsupported is False
+
+    deployments.get_deployments_info()
+
+    assert _bodies()[1] == {"sort": "ID_DESC", "limit": 2, "offset": 0}
+
+
+@responses.activate
 def test_422_after_the_first_cursor_page_marks_the_listing_incomplete(monkeypatch):
     monkeypatch.setattr("metrics.api_metric.time.sleep", MagicMock())
     registry = CollectorRegistry()

@@ -96,9 +96,12 @@ class PrefectApiMetric:
         self.pagination_limit = pagination_limit
         self.timeout = timeout
         self.health = health or ExporterHealth(CollectorRegistry())
-        # Set when the server rejects the first cursor page with 422, so the
-        # cursor is tried once per process.
+        # Set when the server rejects the first cursor page with 422. A server
+        # that rejects the cursor is not asked again until the process restarts.
         self.cursor_unsupported = False
+        # The start of the 422's body, for the log line that reports the
+        # fallback: a 422 can also mean the page limit is above the server's.
+        self.cursor_refusal = ""
 
     def _request(
         self,
@@ -200,7 +203,9 @@ class PrefectApiMetric:
                 return items
             self.cursor_unsupported = True
             self.logger.info(
-                "/%s does not support cursor paging; paging by offset", path
+                "/%s refused cursor paging; paging by offset: %s",
+                path,
+                self.cursor_refusal,
             )
         return self._get_with_offset(base_data, path)
 
@@ -230,6 +235,7 @@ class PrefectApiMetric:
                 # Older servers reject the cursor's sort with 422.
                 resp = self._post(path, data, passthrough_statuses=frozenset({422}))
                 if resp is not None and resp.status_code == 422:
+                    self.cursor_refusal = resp.text[:200]
                     return None
             else:
                 resource_filter = dict(data.get(self.cursor_key) or {})
