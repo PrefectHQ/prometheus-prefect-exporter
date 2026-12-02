@@ -44,6 +44,11 @@ class PrefectApiMetric:
     # items between pages.
     default_sort: Optional[str] = None
 
+    # The filter key that cursor paging adds `{"id": {"lt_": ...}}` under, or
+    # None for listings that page by offset. Deep offsets make the server sort
+    # the whole table on every page, which times out on large servers.
+    cursor_key: Optional[str] = None
+
     # The resource's path below the API URL, set by each subclass.
     uri: str = ""
 
@@ -91,6 +96,12 @@ class PrefectApiMetric:
         self.pagination_limit = pagination_limit
         self.timeout = timeout
         self.health = health or ExporterHealth(CollectorRegistry())
+        # Set when the server rejects the first cursor page with 422. A server
+        # that rejects the cursor is not asked again until the process restarts.
+        self.cursor_unsupported = False
+        # The start of the 422's body, for the log line that reports the
+        # fallback: a 422 can also mean the page limit is above the server's.
+        self.cursor_refusal = ""
 
     def _request(
         self,
@@ -171,8 +182,11 @@ class PrefectApiMetric:
         self, base_data: Optional[dict] = None, path: Optional[str] = None
     ) -> Listing:
         """
-        Fetch all items from a filter endpoint, page by page, until a page
-        comes back empty.
+        Fetch all items from a filter endpoint, page by page.
+
+        Listings with a `cursor_key` page by id cursor when the server
+        supports it, and by offset otherwise. Other listings page by offset
+        until a page comes back empty.
 
         Args:
             base_data (dict, optional): Filter body sent with every page.
@@ -183,6 +197,76 @@ class PrefectApiMetric:
             with `complete` set to False and the truncation counted.
         """
         path = path or f"{self.uri}/filter"
+        if self.cursor_key and self.enable_pagination and not self.cursor_unsupported:
+            items = self._get_with_cursor(base_data, path)
+            if items is not None:
+                return items
+            self.cursor_unsupported = True
+            self.logger.info(
+                "/%s refused cursor paging; paging by offset: %s",
+                path,
+                self.cursor_refusal,
+            )
+        return self._get_with_offset(base_data, path)
+
+    def _get_with_cursor(
+        self, base_data: Optional[dict], path: str
+    ) -> Optional[Listing]:
+        """
+        Fetch all items in descending id order, asking each page for ids
+        below the last id of the page before it.
+
+        Returns:
+            Listing: The items read, as `_get_with_pagination` describes, or
+            None if the server rejected the first page with 422.
+        """
+        limit = self.pagination_limit
+        items = Listing()
+        cursor = None
+
+        while True:
+            data = {
+                **(base_data or {}),
+                "sort": "ID_DESC",
+                "limit": limit,
+                "offset": 0,
+            }
+            if cursor is None:
+                # Older servers reject the cursor's sort with 422.
+                resp = self._post(path, data, passthrough_statuses=frozenset({422}))
+                if resp is not None and resp.status_code == 422:
+                    self.cursor_refusal = resp.text[:200]
+                    return None
+            else:
+                resource_filter = dict(data.get(self.cursor_key) or {})
+                resource_filter["id"] = {
+                    **(resource_filter.get("id") or {}),
+                    "lt_": cursor,
+                }
+                data[self.cursor_key] = resource_filter
+                resp = self._post(path, data)
+
+            if resp is None:
+                items.complete = False
+                self.health.poll_truncated.labels(f"/{path}").inc()
+                return items
+
+            page = resp.json()
+            if cursor is not None and page and not page[-1]["id"] < cursor:
+                self.logger.warning(
+                    "/%s ignored the id cursor; stopping with a partial listing",
+                    path,
+                )
+                items.complete = False
+                self.health.poll_truncated.labels(f"/{path}").inc()
+                return items
+
+            items.extend(page)
+            if len(page) < limit:
+                return items
+            cursor = page[-1]["id"]
+
+    def _get_with_offset(self, base_data: Optional[dict], path: str) -> Listing:
         limit = self.pagination_limit
         offset = 0
         items = Listing()

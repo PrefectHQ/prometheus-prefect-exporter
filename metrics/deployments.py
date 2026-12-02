@@ -8,6 +8,7 @@ class PrefectDeployments(PrefectApiMetric):
 
     uri = "deployments"
     default_sort = "NAME_ASC"
+    cursor_key = "deployments"
 
     def get_deployments_info(self) -> Listing:
         """
