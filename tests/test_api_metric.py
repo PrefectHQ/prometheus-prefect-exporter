@@ -7,6 +7,7 @@ from prometheus_client import CollectorRegistry
 
 from metrics.api_metric import PrefectApiMetric
 from metrics.deployments import PrefectDeployments
+from metrics.flow_runs import PrefectFlowRuns
 from metrics.flows import PrefectFlows
 from metrics.health import ExporterHealth
 from metrics.work_pools import PrefectWorkPools
@@ -448,3 +449,57 @@ def test_work_pools_page_by_offset():
         {"limit": 2, "offset": 2},
         {"limit": 2, "offset": 4},
     ]
+
+
+@responses.activate
+def test_drop_fields_removed_from_offset_pages():
+    url = "http://prefect.test/api/flow_runs/filter"
+    responses.add(
+        responses.POST,
+        url,
+        status=200,
+        json=[
+            {"id": "a", "parameters": {"big": "x" * 1000}, "name": "run-a"},
+            {"id": "b", "parameters": {"big": "y"}, "name": "run-b"},
+        ],
+    )
+    responses.add(responses.POST, url, status=200, json=[])
+
+    api = _make(uri="flow_runs")
+    api.drop_fields = ("parameters",)
+
+    assert api._get_with_pagination() == [
+        {"id": "a", "name": "run-a"},
+        {"id": "b", "name": "run-b"},
+    ]
+
+
+@responses.activate
+def test_drop_fields_removed_from_cursor_pages():
+    url = "http://prefect.test/api/flow_runs/filter"
+    responses.add(
+        responses.POST,
+        url,
+        status=200,
+        json=[{"id": "b", "parameters": {"p": 1}}, {"id": "a", "parameters": {"p": 2}}],
+    )
+    responses.add(responses.POST, url, status=200, json=[])
+
+    api = _make(uri="flow_runs")
+    api.cursor_key = "flow_runs"
+    api.drop_fields = ("parameters",)
+
+    assert api._get_with_pagination() == [{"id": "b"}, {"id": "a"}]
+
+
+@responses.activate
+def test_items_untouched_when_no_drop_fields():
+    url = "http://prefect.test/api/deployments/filter"
+    responses.add(responses.POST, url, status=200, json=[{"id": "a", "parameters": {}}])
+    responses.add(responses.POST, url, status=200, json=[])
+
+    assert _make()._get_with_pagination() == [{"id": "a", "parameters": {}}]
+
+
+def test_flow_runs_drop_parameters():
+    assert "parameters" in PrefectFlowRuns.drop_fields

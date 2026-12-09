@@ -19,6 +19,8 @@ class PrefectFlowRuns(PrefectApiMetric):
 
     uri = "flow_runs"
     default_sort = "ID_DESC"
+    # No metric reads a run's parameters, and they can be several MB per run.
+    drop_fields = ("parameters",)
 
     def __init__(self, *args, **kwargs) -> None:
         super().__init__(*args, **kwargs)
