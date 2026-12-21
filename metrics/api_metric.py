@@ -52,6 +52,10 @@ class PrefectApiMetric:
     # The resource's path below the API URL, set by each subclass.
     uri: str = ""
 
+    # Response fields no metric reads. They are removed from each item as soon
+    # as its page is parsed, so large ones are never held across pages.
+    drop_fields: tuple = ()
+
     def __init__(
         self,
         url,
@@ -209,6 +213,13 @@ class PrefectApiMetric:
             )
         return self._get_with_offset(base_data, path)
 
+    def _drop_unused_fields(self, page: list) -> list:
+        if self.drop_fields:
+            for item in page:
+                for field in self.drop_fields:
+                    item.pop(field, None)
+        return page
+
     def _get_with_cursor(
         self, base_data: Optional[dict], path: str
     ) -> Optional[Listing]:
@@ -261,7 +272,7 @@ class PrefectApiMetric:
                 self.health.poll_truncated.labels(f"/{path}").inc()
                 return items
 
-            items.extend(page)
+            items.extend(self._drop_unused_fields(page))
             if len(page) < limit:
                 return items
             cursor = page[-1]["id"]
@@ -284,7 +295,7 @@ class PrefectApiMetric:
             page = resp.json()
             if not page:
                 break
-            items.extend(page)
+            items.extend(self._drop_unused_fields(page))
 
             if not self.enable_pagination:
                 # Without pagination only one page is read, so a full page
