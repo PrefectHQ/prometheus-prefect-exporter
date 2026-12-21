@@ -60,6 +60,13 @@ def test_config_defaults():
     assert config.run_poll_interval == 60
     assert config.duplicate_memory_hours == 24
     assert config.failed_runs_offset_minutes == 10080
+    assert config.enable_id_info_metrics is False
+
+
+def test_config_can_enable_id_info_metrics():
+    config = Config.from_env({"ENABLE_ID_INFO_METRICS": "True"})
+
+    assert config.enable_id_info_metrics is True
 
 
 @pytest.mark.parametrize(

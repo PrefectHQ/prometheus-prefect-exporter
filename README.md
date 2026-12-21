@@ -224,6 +224,7 @@ You can modify environment variables to change the behavior of the exporter.
 | `FAILED_RUNS_OFFSET_MINUTES` | Time window in minutes for the `prefect_deployment_failed_flow_runs` metric, read on the inventory poll. Failed runs older than this window are ignored. Set to `0` to disable the metric entirely. | `10080` (7 days) |
 | `FAILED_RUNS_LIMIT` | Maximum number of recent failed runs to expose per deployment in `prefect_deployment_failed_flow_runs`. | `10` |
 | `ENABLE_FLOW_RUN_NAME_LABEL` | Add `flow_run_name` label to `prefect_flow_runs_current` and `prefect_flow_runs_ongoing_run_time`. Increases cardinality in proportion to the number of runs that have not finished. Note: `prefect_flow_runs_ongoing_run_time` always has a `flow_run_id` label so each ongoing run is a distinct series. | `False` |
+| `ENABLE_ID_INFO_METRICS` | Expose `prefect_flow_id_info` and `prefect_deployment_id_info` with flow and deployment IDs and names. The deployment metric also includes `flow_id` and `flow_name`; IDs without a known flow use `"null"`. Adds one series per flow and deployment. | `False` |
 | `INVENTORY_POLL_INTERVAL_SECONDS` | Seconds between polls of deployments, flows, work pools, work queues and recent failed runs. | `300` |
 | `RUN_POLL_INTERVAL_SECONDS` | Seconds between polls of the runs that have not finished. | `60` |
 | `DUPLICATE_MEMORY_HOURS` | How long a counted terminal state is remembered, so later copies of its event are not counted again. | `24` |
@@ -242,9 +243,17 @@ Flow runs:
 | `prefect_flow_runs_ongoing_run_time` | gauge | `deployment_name`, `flow_name`, `state_name`, `flow_run_id`, `work_queue_name` (`flow_run_name`) | Seconds since each running, pending or late run started, or was expected to start. |
 | `prefect_deployment_failed_flow_runs` | gauge | `deployment_name`, `flow_name`, `last_failed_run_id`, `state_name` | The most recent failed or crashed runs of each deployment. |
 
+Inventory:
+
+| Metric | Type | Labels | Meaning |
+| --- | --- | --- | --- |
+| `prefect_flow_id_info` | gauge | `flow_id`, `flow_name` | Flow IDs mapped to names. Only exposed when `ENABLE_ID_INFO_METRICS=True`. |
+| `prefect_deployment_id_info` | gauge | `deployment_id`, `deployment_name`, `flow_id`, `flow_name` | Deployment IDs mapped to names and their flow ID and name (or `"null"` when unknown). Only exposed when `ENABLE_ID_INFO_METRICS=True`. |
+
 The inventory metrics (`prefect_deployments_total`, `prefect_info_deployment`, `prefect_flows_total`,
 `prefect_info_flows`, `prefect_work_pools_total`, `prefect_info_work_pools`, `prefect_work_queues_total`,
 `prefect_info_work_queues` and `prefect_work_queues_late_runs_count`) keep their names and labels.
+The optional ID info metrics are separate families, so they do not change existing series.
 
 The exporter's health:
 

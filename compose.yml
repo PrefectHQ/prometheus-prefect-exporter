@@ -36,6 +36,7 @@ services:
       # PREFECT_API_AUTH_STRING: ""
       # PREFECT_CSRF_ENABLED: "True"
       # ENABLE_FLOW_RUN_NAME_LABEL: "True"
+      # ENABLE_ID_INFO_METRICS: "True"
     depends_on:
       prefect:
         condition: service_healthy

@@ -30,6 +30,7 @@ class Config:
     enable_pagination: bool
     pagination_limit: int
     enable_flow_run_name_label: bool
+    enable_id_info_metrics: bool
     inventory_poll_interval: float
     run_poll_interval: float
     duplicate_memory_hours: float
@@ -89,6 +90,7 @@ class Config:
             enable_flow_run_name_label=_flag(
                 env, "ENABLE_FLOW_RUN_NAME_LABEL", "False"
             ),
+            enable_id_info_metrics=_flag(env, "ENABLE_ID_INFO_METRICS", "False"),
             inventory_poll_interval=float(
                 env.get("INVENTORY_POLL_INTERVAL_SECONDS", "300")
             ),

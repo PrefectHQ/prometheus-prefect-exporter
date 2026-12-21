@@ -77,6 +77,7 @@ class Exporter:
             failed_runs_offset_minutes=config.failed_runs_offset_minutes,
             failed_runs_limit=config.failed_runs_limit,
             on_inventory=self.stream_metrics.precreate,
+            enable_id_info_metrics=config.enable_id_info_metrics,
         )
         self.runs = RunGaugePoller(
             api_kwargs,
