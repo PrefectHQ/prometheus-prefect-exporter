@@ -33,6 +33,7 @@ class InventoryPoller:
         failed_runs_limit: int,
         on_inventory: Optional[Callable[[list, list], None]] = None,
         now: Callable[[], datetime] = lambda: datetime.now(timezone.utc),
+        enable_id_info_metrics: bool = False,
     ) -> None:
         """
         Args:
@@ -53,6 +54,7 @@ class InventoryPoller:
         self.failed_runs_limit = failed_runs_limit
         self.on_inventory = on_inventory
         self.now = now
+        self.enable_id_info_metrics = enable_id_info_metrics
         self.names = InventoryNames()
 
     def _apis(self):
@@ -171,7 +173,30 @@ class InventoryPoller:
                 1,
             )
 
-        return prefect_deployments, prefect_info_deployments
+        families = [prefect_deployments, prefect_info_deployments]
+        if self.enable_id_info_metrics:
+            prefect_deployment_id_info = GaugeMetricFamily(
+                "prefect_deployment_id_info",
+                "Prefect deployment ID and name info",
+                labels=["deployment_id", "deployment_name", "flow_id", "flow_name"],
+            )
+            for deployment in deployments:
+                deployment_id = deployment.get("id")
+                if not deployment_id:
+                    continue
+                flow_name = flow_names.get(deployment.get("flow_id")) or "null"
+                prefect_deployment_id_info.add_metric(
+                    [
+                        str(deployment_id),
+                        str(deployment.get("name", "null")),
+                        str(deployment.get("flow_id") or "null"),
+                        str(flow_name),
+                    ],
+                    1,
+                )
+            families.append(prefect_deployment_id_info)
+
+        return tuple(families)
 
     def _flow_families(self, flows):
         prefect_flows = GaugeMetricFamily(
@@ -189,7 +214,23 @@ class InventoryPoller:
         for flow in flows:
             prefect_info_flows.add_metric([str(flow.get("name", "null"))], 1)
 
-        return prefect_flows, prefect_info_flows
+        families = [prefect_flows, prefect_info_flows]
+        if self.enable_id_info_metrics:
+            prefect_flow_id_info = GaugeMetricFamily(
+                "prefect_flow_id_info",
+                "Prefect flow ID and name info",
+                labels=["flow_id", "flow_name"],
+            )
+            for flow in flows:
+                flow_id = flow.get("id")
+                if not flow_id:
+                    continue
+                prefect_flow_id_info.add_metric(
+                    [str(flow_id), str(flow.get("name", "null"))], 1
+                )
+            families.append(prefect_flow_id_info)
+
+        return tuple(families)
 
     def _failed_runs_family(self, failed_flow_runs, deployments_by_id, flows_by_id):
         prefect_deployment_failed_flow_runs = GaugeMetricFamily(
