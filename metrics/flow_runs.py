@@ -97,10 +97,11 @@ class PrefectFlowRuns(PrefectApiMetric):
         self, limit: int, offset_minutes: int, now: datetime
     ) -> tuple[dict, bool]:
         """
-        Get the last N failed flow runs per (deployment_id, flow_id) pair within the window.
+        Get the last N failed flow runs per deployment within the window.
 
         Args:
-            limit (int): Maximum number of recent failed runs to return per deployment/flow pair.
+            limit (int): Maximum number of recent failed runs to return per deployment,
+                across every state name.
             offset_minutes (int): How far back the window starts.
             now (datetime): The end of the window.
 
@@ -125,13 +126,20 @@ class PrefectFlowRuns(PrefectApiMetric):
         )
 
         result = defaultdict(list)
+        # The limit is per deployment, so count across state names: counting
+        # per (deployment, flow, state_name) key would expose up to `limit`
+        # runs for each of Failed, Crashed, TimedOut, and so on.
+        kept_per_deployment = defaultdict(int)
         for flow_run in all_failed:
+            deployment_id = flow_run.get("deployment_id")
+            if kept_per_deployment[deployment_id] >= limit:
+                continue
+            kept_per_deployment[deployment_id] += 1
             key = (
-                flow_run.get("deployment_id"),
+                deployment_id,
                 flow_run.get("flow_id"),
                 flow_run.get("state_name"),
             )
-            if len(result[key]) < limit:
-                result[key].append(str(flow_run.get("id", "null")))
+            result[key].append(str(flow_run.get("id", "null")))
 
         return dict(result), all_failed.complete

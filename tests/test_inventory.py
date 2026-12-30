@@ -75,7 +75,7 @@ def _register(failed_runs=(), deployment_lookup=(), flow_lookup=()):
     _listing(f"{URL}/flow_runs/filter", list(failed_runs))
 
 
-def _poller(failed_runs_offset_minutes=60, on_inventory=None):
+def _poller(failed_runs_offset_minutes=60, on_inventory=None, failed_runs_limit=10):
     return InventoryPoller(
         dict(
             url=URL,
@@ -88,7 +88,7 @@ def _poller(failed_runs_offset_minutes=60, on_inventory=None):
             health=ExporterHealth(CollectorRegistry()),
         ),
         failed_runs_offset_minutes=failed_runs_offset_minutes,
-        failed_runs_limit=10,
+        failed_runs_limit=failed_runs_limit,
         on_inventory=on_inventory,
         now=lambda: NOW,
     )
@@ -180,6 +180,41 @@ def test_failed_runs_are_named_and_limited_per_deployment():
     assert failed_query["flow_runs"]["start_time"] == {
         "after_": "2026-11-17T11:00:00.000000Z"
     }
+
+
+@responses.activate
+def test_failed_runs_limit_counts_across_state_names_per_deployment():
+    # FAILED_RUNS_LIMIT is documented as a maximum per deployment, so runs
+    # named Failed, Crashed and TimedOut share one budget instead of each
+    # state name getting its own. The listing is newest first.
+    _register(
+        [
+            {
+                "id": run_id,
+                "deployment_id": deployment_id,
+                "flow_id": "f1",
+                "state_name": state_name,
+            }
+            for run_id, deployment_id, state_name in [
+                ("r1", "d1", "Failed"),
+                ("r2", "d1", "Crashed"),
+                ("r3", "d1", "TimedOut"),
+                ("r4", "d1", "Failed"),
+                ("r5", "d7", "Failed"),
+            ]
+        ],
+        deployment_lookup=[{"id": "d7", "name": "dep-seven"}],
+    )
+
+    families = _families(_poller(failed_runs_limit=2).poll())
+
+    samples = families["prefect_deployment_failed_flow_runs"].samples
+    by_deployment = {}
+    for sample in samples:
+        by_deployment.setdefault(sample.labels["deployment_name"], []).append(
+            sample.labels["last_failed_run_id"]
+        )
+    assert by_deployment == {"dep-one": ["r1", "r2"], "dep-seven": ["r5"]}
 
 
 @responses.activate
